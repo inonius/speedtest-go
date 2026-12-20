@@ -57,7 +57,6 @@ var (
 	middleOffset              = topOffset + 5
 	bottomOffset              = middleOffset - 10
 	ispOffset                 = bottomOffset + 8
-	packetLossHeight          = 36 // パケロス率を載せるときに増やす高さ
 	colorLabel                = image.NewUniform(color.RGBA{40, 40, 40, 255})
 	colorDownload             = image.NewUniform(color.RGBA{96, 96, 170, 255})
 	colorUpload               = image.NewUniform(color.RGBA{96, 96, 96, 255})
@@ -68,9 +67,6 @@ var (
 	colorWatermark            = image.NewUniform(color.RGBA{160, 160, 160, 255})
 	colorSeparator            = image.NewUniform(color.RGBA{192, 192, 192, 255})
 )
-
-// 画像の時刻は日本時間で表示する
-var jst = time.FixedZone("JST", 9*60*60)
 
 type Result struct {
 	ProcessedString string         `json:"processedString"`
@@ -237,66 +233,23 @@ func DrawPNG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var session schema.SessionInfo
 	if sessionDB != nil {
-		session = fetchSession(record.Extra)
-	}
-	canvas, err := drawResult(record, session)
-	if err != nil {
-		log.Errorf("Error parsing ISP info: %s", err)
-		w.WriteHeader(http.StatusInternalServerError)
+		drawSessionPNG(w, record)
 		return
 	}
 
-	// IPv4とIPv6の両方を計測したセッションなら，どちらのIDでも両方を1枚に載せる
-	if sessionDB != nil {
-		if other := fetchOtherResult(record, session); other != nil {
-			if img, err := drawResult(other, fetchSession(other.Extra)); err != nil {
-				log.Errorf("Error parsing ISP info: %s", err)
-			} else {
-				_, version, _ := parseSession(record.Extra)
-				_, otherVersion, _ := parseSession(other.Extra)
-				// IDは時刻順に並ぶ (ULID)
-				if record.UUID < other.UUID {
-					canvas = combineResults([2]*image.RGBA{canvas, img}, [2]string{version, otherVersion})
-				} else {
-					canvas = combineResults([2]*image.RGBA{img, canvas}, [2]string{otherVersion, version})
-				}
-			}
-		}
-	}
-
-	w.Header().Set("Content-Disposition", "inline; filename="+uuid+".png")
-	w.Header().Set("Content-Type", "image/png")
-	if err := png.Encode(w, canvas); err != nil {
-		log.Errorf("Failed to output image to HTTP client: %s", err)
-	}
-}
-
-// footerTop は，時刻の欄の上の線の位置
-func footerTop(height int) int {
-	ctx := freetype.NewContext()
-	ctx.SetDPI(dpi)
-	return height - ctx.PointToFixed(6).Round() - bottomOffset
-}
-
-// drawResult は，1つの計測結果を描く
-func drawResult(record *schema.TelemetryData, session schema.SessionInfo) (*image.RGBA, error) {
 	var result Result
 	if err := json.Unmarshal([]byte(record.ISPInfo), &result); err != nil {
-		return nil, err
-	}
-
-	height := canvasHeight
-	if sessionDB != nil {
-		height += packetLossHeight
+		log.Errorf("Error parsing ISP info: %s", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
 	}
 
 	canvas := image.NewRGBA(image.Rectangle{
 		Min: image.Point{},
 		Max: image.Point{
 			X: canvasWidth,
-			Y: height,
+			Y: canvasHeight,
 		},
 	})
 
@@ -388,13 +341,6 @@ func drawResult(record *schema.TelemetryData, session schema.SessionInfo) (*imag
 	drawer.Src = colorUpload
 	drawer.DrawString(record.Upload)
 
-	// packet loss
-	if sessionDB != nil {
-		y := canvasHeight*8/10 - middleOffset + packetLossHeight
-		drawPacketLoss(drawer, canvasWidth/4, y, session.DownloadLoss, colorDownload)
-		drawPacketLoss(drawer, canvasWidth*3/4, y, session.UploadLoss, colorUpload)
-	}
-
 	// watermark
 	ctx := freetype.NewContext()
 	ctx.SetFont(fontLight)
@@ -406,24 +352,24 @@ func drawResult(record *schema.TelemetryData, session schema.SessionInfo) (*imag
 	drawer.Src = colorWatermark
 	p = drawer.MeasureString(watermark)
 	x = canvasWidth - p.Round() - 5
-	drawer.Dot = freetype.Pt(x, height-bottomOffset)
+	drawer.Dot = freetype.Pt(x, canvasHeight-bottomOffset)
 	drawer.DrawString(watermark)
 
 	// timestamp
-	ts := record.Timestamp.In(jst).Format("2006-01-02 15:04:05 MST")
+	ts := record.Timestamp.Format("2006-01-02 15:04:05")
 	p = drawer.MeasureString(ts)
-	drawer.Dot = freetype.Pt(8, height-bottomOffset)
+	drawer.Dot = freetype.Pt(8, canvasHeight-bottomOffset)
 	drawer.DrawString(ts)
 
 	// separator
 	for i := canvas.Bounds().Min.X; i < canvas.Bounds().Max.X; i++ {
-		canvas.Set(i, footerTop(height), colorSeparator)
+		canvas.Set(i, canvasHeight-ctx.PointToFixed(6).Round()-bottomOffset, colorSeparator)
 	}
 
 	// ISP info
 	drawer.Face = ispFace
 	drawer.Src = colorISP
-	drawer.Dot = freetype.Pt(8, height-ctx.PointToFixed(6).Round()-ispOffset)
+	drawer.Dot = freetype.Pt(8, canvasHeight-ctx.PointToFixed(6).Round()-ispOffset)
 	var ispString string
 	if strings.Contains(result.ProcessedString, "-") {
 		str := strings.SplitN(result.ProcessedString, "-", 2)
@@ -432,10 +378,11 @@ func drawResult(record *schema.TelemetryData, session schema.SessionInfo) (*imag
 		}
 		ispString = str[0]
 	}
-	if ispString == "" {
-		ispString = session.ISP
-	}
-	drawer.DrawString(fitText(drawer, "ISP: "+ispString, canvasWidth-16))
+	drawer.DrawString("ISP: " + ispString)
 
-	return canvas, nil
+	w.Header().Set("Content-Disposition", "inline; filename="+uuid+".png")
+	w.Header().Set("Content-Type", "image/png")
+	if err := png.Encode(w, canvas); err != nil {
+		log.Errorf("Failed to output image to HTTP client: %s", err)
+	}
 }

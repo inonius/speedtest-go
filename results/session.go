@@ -2,15 +2,9 @@ package results
 
 import (
 	"encoding/json"
-	"fmt"
-	"image"
-	"image/color"
-	"image/draw"
 	"regexp"
 
-	"github.com/golang/freetype"
 	log "github.com/sirupsen/logrus"
-	"golang.org/x/image/font"
 
 	"github.com/librespeed/speedtest/config"
 	"github.com/librespeed/speedtest/database"
@@ -18,7 +12,7 @@ import (
 	"github.com/librespeed/speedtest/database/schema"
 )
 
-// inonius: 結果の画像に，v3backendが持つパケロス率とISPの名前を載せる
+// inonius: 結果の画像に載せる，v3backendが持つ情報 (パケロス率，hop数，ISPの名前)
 
 var sessionUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
@@ -26,13 +20,7 @@ type sessionFetcher interface {
 	Fetch(sessionUUID, ipVersion string) (schema.SessionInfo, error)
 }
 
-// 画面の見出しと同じ色
-var (
-	colorIPv4 = image.NewUniform(color.RGBA{255, 102, 0, 255})
-	colorIPv6 = image.NewUniform(color.RGBA{0, 102, 0, 255})
-)
-
-// nilなら画像に載せない
+// nilなら，元のLibreSpeedの画像を出す
 var sessionDB sessionFetcher
 
 func initSessions(conf *config.Config) {
@@ -100,68 +88,4 @@ func fetchOtherResult(record *schema.TelemetryData, session schema.SessionInfo) 
 		return nil
 	}
 	return other
-}
-
-func formatPacketLoss(v *float64) string {
-	if v == nil {
-		return "-"
-	}
-	return fmt.Sprintf("%.2f %%", *v)
-}
-
-// drawPacketLoss は "Packet Loss 0.31 %" を中央揃えで描く
-func drawPacketLoss(drawer *font.Drawer, centerX, y int, v *float64, valueColor image.Image) {
-	drawer.Face = ispFace
-	label, value := "Packet Loss  ", formatPacketLoss(v)
-	x := centerX - drawer.MeasureString(label+value).Round()/2
-	drawer.Dot = freetype.Pt(x, y)
-	drawer.Src = colorMeasure
-	drawer.DrawString(label)
-	drawer.Src = valueColor
-	drawer.DrawString(value)
-}
-
-// fitText は，幅に収まらない文字列の末尾を省略する
-func fitText(drawer *font.Drawer, text string, maxWidth int) string {
-	if drawer.MeasureString(text).Round() <= maxWidth {
-		return text
-	}
-	r := []rune(text)
-	for len(r) > 0 && drawer.MeasureString(string(r)+"...").Round() > maxWidth {
-		r = r[:len(r)-1]
-	}
-	return string(r) + "..."
-}
-
-// combineResults は，IPv4とIPv6の結果を，計測した順に縦に並べて1枚にする
-func combineResults(images [2]*image.RGBA, versions [2]string) *image.RGBA {
-	const titleHeight = 34
-	footerHeight := images[0].Bounds().Dy() - footerTop(images[0].Bounds().Dy())
-	bodyHeight := images[0].Bounds().Dy() - footerHeight
-	canvas := image.NewRGBA(image.Rect(0, 0, canvasWidth, 2*(titleHeight+bodyHeight)+footerHeight))
-	draw.Draw(canvas, canvas.Bounds(), image.White, image.Point{}, draw.Src)
-
-	y := 0
-	for i, img := range images {
-		title, titleColor := "IPv4", colorIPv4
-		if versions[i] == "ipv6" {
-			title, titleColor = "IPv6", colorIPv6
-		}
-		if i > 0 {
-			draw.Draw(canvas, image.Rect(0, y, canvasWidth, y+1), colorSeparator, image.Point{}, draw.Src)
-		}
-		drawer := &font.Drawer{Dst: canvas, Face: upDownLabelFace, Src: titleColor}
-		drawer.Dot = freetype.Pt((canvasWidth-drawer.MeasureString(title).Round())/2, y+titleHeight-4)
-		drawer.DrawString(title)
-		y += titleHeight
-
-		// 時刻の欄は，最後の結果の分だけ残す
-		height := bodyHeight
-		if i == len(images)-1 {
-			height += footerHeight
-		}
-		draw.Draw(canvas, image.Rect(0, y, canvasWidth, y+height), img, image.Point{}, draw.Src)
-		y += height
-	}
-	return canvas
 }

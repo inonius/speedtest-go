@@ -5,6 +5,8 @@ type SessionInfo struct {
 	// packet loss rates (%). nil: not available
 	DownloadLoss *float64
 	UploadLoss   *float64
+	// nil: not available
+	Hops *int
 	// "AS64496 Example Network". empty: not available
 	ISP string
 	// telemetry IDs of the IPv4 and IPv6 tests of the session. empty: not tested or not finished
