@@ -19,6 +19,9 @@ import (
 
 const sessionPortQueueSize = 4096
 
+// Tstatは接続が閉じてから記録する．ブラウザは使い終えた接続を数分開いたままにするため，サーバから閉じる
+const recordedConnIdleTimeout = 3 * time.Second
+
 type connAddrKey struct{}
 
 var (
@@ -48,6 +51,14 @@ func startSessionPortRecorder(conf *config.Config) {
 		}
 	}()
 	log.Infof("Recording session ports to %s", conf.SessionPortsTable)
+}
+
+// idleTimeout は，0なら閉じない (記録しない場合の従来の動作)
+func idleTimeout(conf *config.Config) time.Duration {
+	if conf.SessionPortsTable == "" {
+		return 0
+	}
+	return recordedConnIdleTimeout
 }
 
 // keepConnAddr はRealIPなどがRemoteAddrを書き換える前に，実際の接続元を控えておく

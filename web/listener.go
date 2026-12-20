@@ -18,24 +18,24 @@ func startListener(conf *config.Config, r *chi.Mux) error {
 	addr := net.JoinHostPort(conf.BindAddress, conf.Port)
 	log.Infof("Starting backend server on %s", addr)
 
+	srv := &http.Server{
+		Addr:        addr,
+		Handler:     r,
+		IdleTimeout: idleTimeout(conf),
+	}
+
 	// TLS and HTTP/2.
 	if conf.EnableTLS {
 		log.Info("Use TLS connection.")
 		if !(conf.EnableHTTP2) {
-			srv := &http.Server{
-				Addr:         addr,
-				Handler:      r,
-				TLSNextProto: make(map[string]func(*http.Server, *tls.Conn, http.Handler)),
-			}
-			s = srv.ListenAndServeTLS(conf.TLSCertFile, conf.TLSKeyFile)
-		} else {
-			s = http.ListenAndServeTLS(addr, conf.TLSCertFile, conf.TLSKeyFile, r)
+			srv.TLSNextProto = make(map[string]func(*http.Server, *tls.Conn, http.Handler))
 		}
+		s = srv.ListenAndServeTLS(conf.TLSCertFile, conf.TLSKeyFile)
 	} else {
 		if conf.EnableHTTP2 {
 			log.Errorf("TLS is mandatory for HTTP/2. Ignore settings that enable HTTP/2.")
 		}
-		s = http.ListenAndServe(addr, r)
+		s = srv.ListenAndServe()
 	}
 
 	return s
