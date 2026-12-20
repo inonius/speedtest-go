@@ -1,7 +1,8 @@
 name: Docker
 on:
   push:
-    branches: [ "master" ]
+    # packet-loss: dev環境用 (イメージのタグは:packet-loss)
+    branches: [ "master", "packet-loss" ]
     # Publish semver tags as releases.
     tags: [ 'v*.*.*' ]
   pull_request:

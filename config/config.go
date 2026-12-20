@@ -27,6 +27,8 @@ type Config struct {
 
 	DatabaseFile string `mapstructure:"database_file"`
 
+	SessionPortsTable string `mapstructure:"session_ports_table"`
+
 	EnableHTTP2 bool   `mapstructure:"enable_http2"`
 	EnableTLS   bool   `mapstructure:"enable_tls"`
 	TLSCertFile string `mapstructure:"tls_cert_file"`
@@ -51,6 +53,7 @@ func init() {
 	viper.SetDefault("database_hostname", "localhost")
 	viper.SetDefault("database_name", "speedtest")
 	viper.SetDefault("database_username", "postgres")
+	viper.SetDefault("session_ports_table", "")
 	viper.SetDefault("enable_tls", false)
 	viper.SetDefault("enable_http2", false)
 

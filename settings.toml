@@ -31,6 +31,10 @@ database_password=""
 # if you use `bolt` as database, set database_file to database file location
 database_file="speedtest.db"
 
+# inonius: record which TCP connections each session used (mysql only), for packet loss measurement.
+# "table" or "database.table". leave empty to disable
+session_ports_table=""
+
 # TLS and HTTP/2 settings. TLS is required for HTTP/2
 enable_tls=false
 enable_http2=false

@@ -38,7 +38,10 @@ var (
 )
 
 func ListenAndServe(conf *config.Config) error {
+	startSessionPortRecorder(conf)
+
 	r := chi.NewRouter()
+	r.Use(keepConnAddr)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.GetHead)
 
@@ -133,6 +136,11 @@ func pages(fs http.FileSystem, BaseURL string) http.HandlerFunc {
 }
 
 func empty(w http.ResponseWriter, r *http.Request) {
+	// pingもこのエンドポイントを使うため，アップロードだけを記録する
+	if r.Method == http.MethodPost {
+		recordSessionPort(r, "/empty")
+	}
+
 	_, err := io.Copy(ioutil.Discard, r.Body)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
@@ -145,6 +153,8 @@ func empty(w http.ResponseWriter, r *http.Request) {
 }
 
 func garbage(w http.ResponseWriter, r *http.Request) {
+	recordSessionPort(r, "/garbage")
+
 	w.Header().Set("Content-Description", "File Transfer")
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", "attachment; filename=random.dat")
