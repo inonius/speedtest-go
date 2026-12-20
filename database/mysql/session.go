@@ -7,7 +7,7 @@ import (
 	"github.com/librespeed/speedtest/database/schema"
 )
 
-// Sessions は，v3backendのセッションのテーブルから，パケロス率とISPの名前を読む
+// Sessions は，v3backendのセッションのテーブルから，パケロス率とISPの名前，両方のIPバージョンの結果のIDを読む
 type Sessions struct {
 	db    *sql.DB
 	table string
@@ -29,9 +29,10 @@ func (p *Sessions) Fetch(sessionUUID, ipVersion string) (schema.SessionInfo, err
 	}
 	stmt := "SELECT IF(metrics_calculated_at IS NULL, NULL, retransmit_rate_dl_" + ipVersion + ")," +
 		" IF(metrics_calculated_at IS NULL, NULL, retransmit_rate_ul_" + ipVersion + ")," +
-		" COALESCE(info_" + ipVersion + "_org, '')" +
+		" COALESCE(info_" + ipVersion + "_org, '')," +
+		" COALESCE(speed_ipv4_id, ''), COALESCE(speed_ipv6_id, '')" +
 		" FROM " + p.table + " WHERE uuid = ?"
-	err := p.db.QueryRow(stmt, sessionUUID).Scan(&info.DownloadLoss, &info.UploadLoss, &info.ISP)
+	err := p.db.QueryRow(stmt, sessionUUID).Scan(&info.DownloadLoss, &info.UploadLoss, &info.ISP, &info.IPv4ID, &info.IPv6ID)
 	if err == sql.ErrNoRows {
 		return schema.SessionInfo{}, nil
 	}

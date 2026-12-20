@@ -7,4 +7,6 @@ type SessionInfo struct {
 	UploadLoss   *float64
 	// "AS64496 Example Network". empty: not available
 	ISP string
+	// telemetry IDs of the IPv4 and IPv6 tests of the session. empty: not tested or not finished
+	IPv4ID, IPv6ID string
 }

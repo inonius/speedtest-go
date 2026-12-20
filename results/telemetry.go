@@ -237,17 +237,58 @@ func DrawPNG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var result Result
-	if err := json.Unmarshal([]byte(record.ISPInfo), &result); err != nil {
+	var session schema.SessionInfo
+	if sessionDB != nil {
+		session = fetchSession(record.Extra)
+	}
+	canvas, err := drawResult(record, session)
+	if err != nil {
 		log.Errorf("Error parsing ISP info: %s", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 
-	var session schema.SessionInfo
+	// IPv4とIPv6の両方を計測したセッションなら，どちらのIDでも両方を1枚に載せる
+	if sessionDB != nil {
+		if other := fetchOtherResult(record, session); other != nil {
+			if img, err := drawResult(other, fetchSession(other.Extra)); err != nil {
+				log.Errorf("Error parsing ISP info: %s", err)
+			} else {
+				_, version, _ := parseSession(record.Extra)
+				_, otherVersion, _ := parseSession(other.Extra)
+				// IDは時刻順に並ぶ (ULID)
+				if record.UUID < other.UUID {
+					canvas = combineResults([2]*image.RGBA{canvas, img}, [2]string{version, otherVersion})
+				} else {
+					canvas = combineResults([2]*image.RGBA{img, canvas}, [2]string{otherVersion, version})
+				}
+			}
+		}
+	}
+
+	w.Header().Set("Content-Disposition", "inline; filename="+uuid+".png")
+	w.Header().Set("Content-Type", "image/png")
+	if err := png.Encode(w, canvas); err != nil {
+		log.Errorf("Failed to output image to HTTP client: %s", err)
+	}
+}
+
+// footerTop は，時刻の欄の上の線の位置
+func footerTop(height int) int {
+	ctx := freetype.NewContext()
+	ctx.SetDPI(dpi)
+	return height - ctx.PointToFixed(6).Round() - bottomOffset
+}
+
+// drawResult は，1つの計測結果を描く
+func drawResult(record *schema.TelemetryData, session schema.SessionInfo) (*image.RGBA, error) {
+	var result Result
+	if err := json.Unmarshal([]byte(record.ISPInfo), &result); err != nil {
+		return nil, err
+	}
+
 	height := canvasHeight
 	if sessionDB != nil {
-		session = fetchSession(record.Extra)
 		height += packetLossHeight
 	}
 
@@ -376,7 +417,7 @@ func DrawPNG(w http.ResponseWriter, r *http.Request) {
 
 	// separator
 	for i := canvas.Bounds().Min.X; i < canvas.Bounds().Max.X; i++ {
-		canvas.Set(i, height-ctx.PointToFixed(6).Round()-bottomOffset, colorSeparator)
+		canvas.Set(i, footerTop(height), colorSeparator)
 	}
 
 	// ISP info
@@ -396,9 +437,5 @@ func DrawPNG(w http.ResponseWriter, r *http.Request) {
 	}
 	drawer.DrawString(fitText(drawer, "ISP: "+ispString, canvasWidth-16))
 
-	w.Header().Set("Content-Disposition", "inline; filename="+uuid+".png")
-	w.Header().Set("Content-Type", "image/png")
-	if err := png.Encode(w, canvas); err != nil {
-		log.Errorf("Failed to output image to HTTP client: %s", err)
-	}
+	return canvas, nil
 }
