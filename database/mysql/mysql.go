@@ -11,7 +11,8 @@ import (
 )
 
 const (
-	connectionStringTemplate = `%s:%s@%s/%s?parseTime=true`
+	// time_zone: timestampを，DBサーバの設定によらずUTCで受け取る
+	connectionStringTemplate = `%s:%s@%s/%s?parseTime=true&time_zone=%%27%%2B00%%3A00%%27`
 )
 
 type MySQL struct {

@@ -69,6 +69,9 @@ var (
 	colorSeparator            = image.NewUniform(color.RGBA{192, 192, 192, 255})
 )
 
+// 画像の時刻は日本時間で表示する
+var jst = time.FixedZone("JST", 9*60*60)
+
 type Result struct {
 	ProcessedString string         `json:"processedString"`
 	RawISPInfo      IPInfoResponse `json:"rawIspInfo"`
@@ -97,7 +100,7 @@ func (i *IPInfoResponse) UnmarshalJSON(data []byte) error {
 }
 
 func Initialize(c *config.Config) {
-	initPacketLoss(c)
+	initSessions(c)
 
 	// changed to use Noto Sans instead of OpenSans, due to issue:
 	// https://github.com/golang/freetype/issues/8
@@ -241,8 +244,10 @@ func DrawPNG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var session schema.SessionInfo
 	height := canvasHeight
-	if packetLossDB != nil {
+	if sessionDB != nil {
+		session = fetchSession(record.Extra)
 		height += packetLossHeight
 	}
 
@@ -343,11 +348,10 @@ func DrawPNG(w http.ResponseWriter, r *http.Request) {
 	drawer.DrawString(record.Upload)
 
 	// packet loss
-	if packetLossDB != nil {
-		loss := fetchPacketLoss(record.Extra)
+	if sessionDB != nil {
 		y := canvasHeight*8/10 - middleOffset + packetLossHeight
-		drawPacketLoss(drawer, canvasWidth/4, y, loss.Download, colorDownload)
-		drawPacketLoss(drawer, canvasWidth*3/4, y, loss.Upload, colorUpload)
+		drawPacketLoss(drawer, canvasWidth/4, y, session.DownloadLoss, colorDownload)
+		drawPacketLoss(drawer, canvasWidth*3/4, y, session.UploadLoss, colorUpload)
 	}
 
 	// watermark
@@ -365,7 +369,7 @@ func DrawPNG(w http.ResponseWriter, r *http.Request) {
 	drawer.DrawString(watermark)
 
 	// timestamp
-	ts := record.Timestamp.Format("2006-01-02 15:04:05")
+	ts := record.Timestamp.In(jst).Format("2006-01-02 15:04:05 MST")
 	p = drawer.MeasureString(ts)
 	drawer.Dot = freetype.Pt(8, height-bottomOffset)
 	drawer.DrawString(ts)
@@ -387,7 +391,10 @@ func DrawPNG(w http.ResponseWriter, r *http.Request) {
 		}
 		ispString = str[0]
 	}
-	drawer.DrawString("ISP: " + ispString)
+	if ispString == "" {
+		ispString = session.ISP
+	}
+	drawer.DrawString(fitText(drawer, "ISP: "+ispString, canvasWidth-16))
 
 	w.Header().Set("Content-Disposition", "inline; filename="+uuid+".png")
 	w.Header().Set("Content-Type", "image/png")

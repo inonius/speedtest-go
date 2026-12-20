@@ -34,7 +34,7 @@ database_file="speedtest.db"
 # inonius: record which TCP connections each session used (mysql only), for packet loss measurement.
 # "table" or "database.table". leave empty to disable
 session_ports_table=""
-# inonius: the table of v3backend to read the packet loss from, to show it in the result image (mysql only).
+# inonius: the table of v3backend to read the packet loss and the ISP name from, to show them in the result image (mysql only).
 # "table" or "database.table". leave empty to disable
 sessions_table=""
 

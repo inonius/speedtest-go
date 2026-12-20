@@ -5,7 +5,11 @@ import (
 	"errors"
 	"image/png"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/image/font"
 
 	"github.com/librespeed/speedtest/config"
 	"github.com/librespeed/speedtest/database"
@@ -15,18 +19,18 @@ import (
 
 const sessionUUID = "0193e0a1-1111-7222-8333-444455556666"
 
-type fakePacketLoss struct {
+type fakeSessions struct {
 	calls []string
 	err   error
 }
 
-func (f *fakePacketLoss) Fetch(uuid, ipVersion string) (schema.PacketLoss, error) {
+func (f *fakeSessions) Fetch(uuid, ipVersion string) (schema.SessionInfo, error) {
 	f.calls = append(f.calls, uuid+" "+ipVersion)
 	if f.err != nil {
-		return schema.PacketLoss{}, f.err
+		return schema.SessionInfo{}, f.err
 	}
 	dl, ul := 0.0, 0.614
-	return schema.PacketLoss{Download: &dl, Upload: &ul}, nil
+	return schema.SessionInfo{DownloadLoss: &dl, UploadLoss: &ul, ISP: "AS64496 Example Network"}, nil
 }
 
 func drawResult(t *testing.T, id, ispInfo, extra string) (image []byte, height int) {
@@ -59,9 +63,9 @@ func TestDrawPNG(t *testing.T) {
 		}
 	}
 
-	fake := &fakePacketLoss{}
-	packetLossDB = fake
-	defer func() { packetLossDB = nil }()
+	fake := &fakeSessions{}
+	sessionDB = fake
+	defer func() { sessionDB = nil }()
 	withLoss, h := drawResult(t, "d", `{}`, browser)
 	if h != canvasHeight+packetLossHeight {
 		t.Errorf("height = %d", h)
@@ -89,6 +93,25 @@ func TestFormatPacketLoss(t *testing.T) {
 		t.Error(got)
 	}
 	if got := formatPacketLoss(nil); got != "-" {
+		t.Error(got)
+	}
+}
+
+func TestFitText(t *testing.T) {
+	Initialize(&config.Config{})
+	d := &font.Drawer{Face: ispFace}
+	if got := fitText(d, "ISP: AS64496 Example", 484); got != "ISP: AS64496 Example" {
+		t.Error(got)
+	}
+	got := fitText(d, "ISP: "+strings.Repeat("Long Network ", 20), 484)
+	if w := d.MeasureString(got).Round(); !strings.HasSuffix(got, "...") || w > 484 || w < 440 {
+		t.Errorf("%q: width %d", got, w)
+	}
+}
+
+func TestJST(t *testing.T) {
+	utc := time.Date(2026, 12, 20, 15, 30, 0, 0, time.UTC)
+	if got := utc.In(jst).Format("2006-01-02 15:04:05 MST"); got != "2026-12-21 00:30:00 JST" {
 		t.Error(got)
 	}
 }
