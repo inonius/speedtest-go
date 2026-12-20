@@ -17,7 +17,8 @@ type SessionPorts struct {
 	stmt string
 }
 
-func OpenSessionPorts(hostname, username, password, database, table string) (*SessionPorts, error) {
+// openForTable は，設定で指定されたテーブル名を確かめてから接続する
+func openForTable(hostname, username, password, database, table string) (*sql.DB, error) {
 	if !tableNamePattern.MatchString(table) {
 		return nil, fmt.Errorf("invalid table name: %q", table)
 	}
@@ -26,6 +27,14 @@ func OpenSessionPorts(hostname, username, password, database, table string) (*Se
 		return nil, err
 	}
 	conn.SetConnMaxLifetime(3 * time.Minute)
+	return conn, nil
+}
+
+func OpenSessionPorts(hostname, username, password, database, table string) (*SessionPorts, error) {
+	conn, err := openForTable(hostname, username, password, database, table)
+	if err != nil {
+		return nil, err
+	}
 	return &SessionPorts{
 		db:   conn,
 		stmt: "INSERT INTO " + table + " (recorded_ts_msec, session_uuid, client_ip, client_port, endpoint) VALUES (?, ?, ?, ?, ?)",

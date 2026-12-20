@@ -57,6 +57,7 @@ var (
 	middleOffset              = topOffset + 5
 	bottomOffset              = middleOffset - 10
 	ispOffset                 = bottomOffset + 8
+	packetLossHeight          = 36 // パケロス率を載せるときに増やす高さ
 	colorLabel                = image.NewUniform(color.RGBA{40, 40, 40, 255})
 	colorDownload             = image.NewUniform(color.RGBA{96, 96, 170, 255})
 	colorUpload               = image.NewUniform(color.RGBA{96, 96, 96, 255})
@@ -86,7 +87,18 @@ type IPInfoResponse struct {
 	Readme       string `json:"readme"`
 }
 
+// UnmarshalJSON は，ISP情報を取得しないクライアントが送る空文字列 ("rawIspInfo":"") も受け付ける
+func (i *IPInfoResponse) UnmarshalJSON(data []byte) error {
+	if string(data) == `""` {
+		return nil
+	}
+	type plain IPInfoResponse
+	return json.Unmarshal(data, (*plain)(i))
+}
+
 func Initialize(c *config.Config) {
+	initPacketLoss(c)
+
 	// changed to use Noto Sans instead of OpenSans, due to issue:
 	// https://github.com/golang/freetype/issues/8
 	fLight, err := freetype.ParseFont(fontLightBytes)
@@ -229,11 +241,16 @@ func DrawPNG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	height := canvasHeight
+	if packetLossDB != nil {
+		height += packetLossHeight
+	}
+
 	canvas := image.NewRGBA(image.Rectangle{
 		Min: image.Point{},
 		Max: image.Point{
 			X: canvasWidth,
-			Y: canvasHeight,
+			Y: height,
 		},
 	})
 
@@ -325,6 +342,14 @@ func DrawPNG(w http.ResponseWriter, r *http.Request) {
 	drawer.Src = colorUpload
 	drawer.DrawString(record.Upload)
 
+	// packet loss
+	if packetLossDB != nil {
+		loss := fetchPacketLoss(record.Extra)
+		y := canvasHeight*8/10 - middleOffset + packetLossHeight
+		drawPacketLoss(drawer, canvasWidth/4, y, loss.Download, colorDownload)
+		drawPacketLoss(drawer, canvasWidth*3/4, y, loss.Upload, colorUpload)
+	}
+
 	// watermark
 	ctx := freetype.NewContext()
 	ctx.SetFont(fontLight)
@@ -336,24 +361,24 @@ func DrawPNG(w http.ResponseWriter, r *http.Request) {
 	drawer.Src = colorWatermark
 	p = drawer.MeasureString(watermark)
 	x = canvasWidth - p.Round() - 5
-	drawer.Dot = freetype.Pt(x, canvasHeight-bottomOffset)
+	drawer.Dot = freetype.Pt(x, height-bottomOffset)
 	drawer.DrawString(watermark)
 
 	// timestamp
 	ts := record.Timestamp.Format("2006-01-02 15:04:05")
 	p = drawer.MeasureString(ts)
-	drawer.Dot = freetype.Pt(8, canvasHeight-bottomOffset)
+	drawer.Dot = freetype.Pt(8, height-bottomOffset)
 	drawer.DrawString(ts)
 
 	// separator
 	for i := canvas.Bounds().Min.X; i < canvas.Bounds().Max.X; i++ {
-		canvas.Set(i, canvasHeight-ctx.PointToFixed(6).Round()-bottomOffset, colorSeparator)
+		canvas.Set(i, height-ctx.PointToFixed(6).Round()-bottomOffset, colorSeparator)
 	}
 
 	// ISP info
 	drawer.Face = ispFace
 	drawer.Src = colorISP
-	drawer.Dot = freetype.Pt(8, canvasHeight-ctx.PointToFixed(6).Round()-ispOffset)
+	drawer.Dot = freetype.Pt(8, height-ctx.PointToFixed(6).Round()-ispOffset)
 	var ispString string
 	if strings.Contains(result.ProcessedString, "-") {
 		str := strings.SplitN(result.ProcessedString, "-", 2)
