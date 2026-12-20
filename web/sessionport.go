@@ -53,12 +53,25 @@ func startSessionPortRecorder(conf *config.Config) {
 	log.Infof("Recording session ports to %s", conf.SessionPortsTable)
 }
 
-// idleTimeout は，0なら閉じない (記録しない場合の従来の動作)
-func idleTimeout(conf *config.Config) time.Duration {
-	if conf.SessionPortsTable == "" {
-		return 0
+// closeIdleConns は，使われなくなった接続をサーバから閉じるようにする．
+// 通常の閉じ方(FIN)では，ブラウザが応じるまでTstatに接続の終わりが伝わらないため，RSTで閉じる．
+func closeIdleConns(srv *http.Server) {
+	srv.IdleTimeout = recordedConnIdleTimeout
+	srv.ConnState = func(c net.Conn, state http.ConnState) {
+		if t, ok := c.(interface{ NetConn() net.Conn }); ok { // TLS
+			c = t.NetConn()
+		}
+		tcp, ok := c.(*net.TCPConn)
+		if !ok {
+			return
+		}
+		switch state {
+		case http.StateIdle:
+			_ = tcp.SetLinger(0)
+		case http.StateActive:
+			_ = tcp.SetLinger(-1) // 通信中は通常の閉じ方に戻す
+		}
 	}
-	return recordedConnIdleTimeout
 }
 
 // keepConnAddr はRealIPなどがRemoteAddrを書き換える前に，実際の接続元を控えておく

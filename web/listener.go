@@ -18,10 +18,9 @@ func startListener(conf *config.Config, r *chi.Mux) error {
 	addr := net.JoinHostPort(conf.BindAddress, conf.Port)
 	log.Infof("Starting backend server on %s", addr)
 
-	srv := &http.Server{
-		Addr:        addr,
-		Handler:     r,
-		IdleTimeout: idleTimeout(conf),
+	srv := &http.Server{Addr: addr, Handler: r}
+	if conf.SessionPortsTable != "" {
+		closeIdleConns(srv)
 	}
 
 	// TLS and HTTP/2.

@@ -1,11 +1,16 @@
 package web
 
 import (
+	"crypto/tls"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -71,4 +76,47 @@ func TestRecordSessionPortDoesNotBlock(t *testing.T) {
 	h := keepConnAddr(http.HandlerFunc(empty))
 	req := httptest.NewRequest("POST", "/empty?uuid=0193e0a1-1111-7222-8333-444455556666", nil)
 	h.ServeHTTP(httptest.NewRecorder(), req)
+}
+
+// 使われなくなった接続は，クライアントが閉じなくてもRSTで終わる
+func TestCloseIdleConns(t *testing.T) {
+	for _, useTLS := range []bool{false, true} {
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(empty))
+		closeIdleConns(srv.Config)
+		srv.Config.IdleTimeout = 100 * time.Millisecond
+		// httptestは独自のConnStateで包んで呼び出す
+		if useTLS {
+			srv.StartTLS()
+		} else {
+			srv.Start()
+		}
+		defer srv.Close()
+
+		raw, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer raw.Close()
+		conn := raw
+		if useTLS {
+			conn = tls.Client(raw, &tls.Config{InsecureSkipVerify: true})
+		}
+		// 同じ接続で2回使えること
+		for i := 0; i < 2; i++ {
+			if _, err := io.WriteString(conn, "POST /empty HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\n\r\nx"); err != nil {
+				t.Fatal(err)
+			}
+			buf := make([]byte, 4096)
+			if n, err := conn.Read(buf); err != nil || !strings.HasPrefix(string(buf[:n]), "HTTP/1.1 200") {
+				t.Fatalf("tls=%v response: %q, %v", useTLS, buf[:n], err)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		time.Sleep(300 * time.Millisecond)
+		_ = raw.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_, err = io.Copy(io.Discard, raw)
+		if !errors.Is(err, syscall.ECONNRESET) {
+			t.Errorf("tls=%v: got %v, want connection reset", useTLS, err)
+		}
+	}
 }
